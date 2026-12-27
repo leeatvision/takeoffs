@@ -142,7 +142,7 @@ let showingSignedIn = false;
 sb.auth.onAuthStateChange((event) => {
   if ((event === "SIGNED_IN" && !showingSignedIn) || event === "SIGNED_OUT") route();
 });
-document.getElementById("sign-out").addEventListener("click", async () => { await sb.auth.signOut(); location.hash = "#/"; });
+document.getElementById("sign-out").addEventListener("click", async () => { await sb.auth.signOut({ scope: "local" }); location.hash = "#/"; });
 
 let leaving = [];
 async function route() {
