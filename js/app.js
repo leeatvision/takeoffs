@@ -4,19 +4,19 @@
 // review and edit the marks and save the edited PDF (to the job in Drive, or as a download).
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261230154916";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261230162148";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261230154916";
-import { showReview } from "./review.js?v=20261230154916";
-import { showLibrary } from "./library.js?v=20261230154916";
-import { estimateRun } from "./estimate.js?v=20261230154916";
-import { showLearning } from "./learning.js?v=20261230154916";
-import { showCosts } from "./costs.js?v=20261230154916";
-import { loadTakeoffs, takeoffList } from "./takeofflist.js?v=20261230154916";
-import { jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261230154916";
-import { planBackCard, clearsOn, missesPages, needsPlan } from "./planback.js?v=20261230154916";
-import { attachedData, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261230154916";
-import { askSave, driveSaves, saveToDrive } from "./save.js?v=20261230154916";
+import { icon } from "./icons.js?v=20261230162148";
+import { showReview } from "./review.js?v=20261230162148";
+import { showLibrary } from "./library.js?v=20261230162148";
+import { estimateRun } from "./estimate.js?v=20261230162148";
+import { showLearning } from "./learning.js?v=20261230162148";
+import { showCosts } from "./costs.js?v=20261230162148";
+import { loadTakeoffs, takeoffList } from "./takeofflist.js?v=20261230162148";
+import { jobNames, jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261230162148";
+import { planBackCard, clearsOn, missesPages, needsPlan } from "./planback.js?v=20261230162148";
+import { attachedData, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261230162148";
+import { askSave, driveSaves, saveToDrive } from "./save.js?v=20261230162148";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -109,7 +109,14 @@ async function jobOfMarkedPdf(file) {
 function planBack(job) {
   if (!needsPlan(job) && !missesPages(job)) return null;
   return planBackCard({ sb, h, toast, invoke, looksLikePdf, splitForUpload, onStarted: () => route(),
-    pageCount: async (bytes) => (await pdfjs.getDocument({ data: bytes.slice() }).promise).numPages }, job);
+    pageCount: async (bytes) => (await pdfjs.getDocument({ data: bytes.slice() }).promise).numPages,
+    firstPage: async (bytes, width) => {
+      const page = await (await pdfjs.getDocument({ data: bytes }).promise).getPage(1);
+      const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
+      const canvas = h("canvas", { width: Math.round(viewport.width), height: Math.round(viewport.height) });
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+      return canvas;
+    } }, job);
 }
 
 // A plan set that already carries a takeoff's marks would be counted and drawn twice, so it never starts a new one.
@@ -117,7 +124,15 @@ async function refuseMarked(bytes) {
   let data = null;
   try { data = attachedData(await window.PDFLib.PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true })); }
   catch (e) { console.warn("attachment", e); }
-  if (data) throw new Error("This PDF already has a takeoff's marks on it. To keep working on it, use \"Keep editing a marked PDF\" below. For a new takeoff, upload the architect's original.");
+  if (!data) return;
+  const { data: job } = /^[0-9a-f-]{36}$/.test(data.job_id || "")
+    ? await sb.from("jobs").select("id,plan_name,builder,drive_job_id").eq("id", data.job_id).maybeSingle() : { data: null };
+  const name = job && [job.builder, (await jobNames(sb, [job.drive_job_id])).get(job.drive_job_id)].filter(Boolean).join(", ");
+  const e = new Error(job ? `This is a marked PDF of the takeoff "${job.plan_name}" (${name}), so it can't start a new one.`
+    : "This PDF already has a takeoff's marks on it, so it can't start a new one. That takeoff isn't in the app any more.");
+  e.more = [job && h("p", {}, h("a", { href: `#/job/${job.id}` }, "Open that takeoff")),
+    h("p", {}, `${job ? "To bring in changes made to this file in another program, use \"Keep editing a marked PDF\" below. " : ""}For a new takeoff, upload the architect's original.`)];
+  throw e;
 }
 
 async function uploadMarked(jobId, bytes) {
@@ -274,7 +289,7 @@ async function showHome() {
       const jobId = await uploadPlanSet(file.files[0], builder, driveJob, (t) => (status.textContent = t));
       location.hash = `#/job/${jobId}`;
     } catch (e) {
-      status.replaceChildren(h("div", { class: "error" }, e.message || String(e)));
+      status.replaceChildren(h("div", { class: "error" }, e.message || String(e), e.more || null));
       go.disabled = false;
     }
   });
