@@ -604,3 +604,4 @@ select, input, textarea, .cost-pick { max-width: 100%; }
 }
 /* Costs: a plan or job name that is one long word wraps instead of widening the table past the screen (Lee's rule) */
 .cost-table td:not(.num), .cost-table td:not(.num) div { overflow-wrap: anywhere; word-break: break-word; }
+.plan-back canvas { display: block; max-width: 100%; height: auto; border: 1px solid var(--g300); }
