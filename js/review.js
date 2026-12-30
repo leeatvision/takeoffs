@@ -8,11 +8,11 @@
 // Coordinates: a mark's x, y are points on the page as a person sees it (turned pages too), the same as pdf.js's
 // viewport at scale 1.
 
-import { icon } from "./icons.js?v=20261227213847";
-import { ruleChat, suggestions } from "./teach.js?v=20261227213847";
-import { pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261227213847";
-import { askSave, saveToDrive } from "./save.js?v=20261227213847";
-import { arrange } from "./spacing.js?v=20261227213847";
+import { icon } from "./icons.js?v=20261230153943";
+import { ruleChat, suggestions } from "./teach.js?v=20261230153943";
+import { pageList, pickPages, CHOICE_WORD, LAYOUT } from "./download.js?v=20261230153943";
+import { askSave, saveToDrive } from "./save.js?v=20261230153943";
+import { arrange } from "./spacing.js?v=20261230153943";
 
 const SHAPES = (() => {
   const ngon = (n, start = -90) => Array.from({ length: n }, (_, i) => {
@@ -99,7 +99,7 @@ const FAMILIES = ["Light", "Receptacle", "Switch", "Detector", "Fan", "Equipment
 
 // ---------- the review page ----------
 export async function showReview(ctx, jobId, startPage) {
-  const { sb, h, toast, fail, main, planDoc, joinPdfs, fetchParts, localDate, invoke, savePdf } = ctx;
+  const { sb, h, toast, fail, main, planDoc, joinPdfs, fetchParts, localDate, invoke, savePdf, planBack } = ctx;
   const me = (await sb.auth.getSession()).data.session.user.email;
   const [j, s, t] = await Promise.all([
     sb.from("jobs").select("*").eq("id", jobId).maybeSingle(),
@@ -109,6 +109,16 @@ export async function showReview(ctx, jobId, startPage) {
   if (j.error || s.error || t.error) throw j.error || s.error || t.error;
   let job = j.data;
   if (!job) { main.replaceChildren(h("div", { class: "card" }, "No such job.")); return; }
+  const back = job.plan_purged_at && planBack(job);  // the stored PDF was cleared, so there's no sheet to show
+  if (back) {
+    main.classList.remove("wide");
+    main.replaceChildren(h("div", { class: "page-head" }, h("h1", {}, job.plan_name), h("p", {}, h("a", { href: `#/job/${jobId}` }, "← Back to the job"))), back);
+    if (job.marks_status === "loading") ctx.poll(async () => {
+      const p = await sb.from("jobs").select("marks_status").eq("id", jobId).maybeSingle();
+      if (p.data && p.data.marks_status !== "loading") ctx.reload();
+    });
+    return;
+  }
   // Condition tags a person can put on marks (Lee, 2026-12-22): settings row "conditions", the engine's list.
   const CONDITIONS = await (async () => {
     const { data } = await sb.from("settings").select("value").eq("key", "conditions").maybeSingle();
