@@ -1,8 +1,8 @@
 // Stored PDFs are cleared 30 days after a takeoff's last change (engine ADR 0061); the marks, counts and notes stay.
 // This is the card that brings the plan back from a saved copy or the architect's original, and the line that says when
 // a takeoff's PDFs will go. The engine takes our own marks off the uploaded copy, so nothing is ever drawn twice.
-import { icon } from "./icons.js?v=20261230153943";
-import { BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261230153943";
+import { icon } from "./icons.js?v=20261230154916";
+import { BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261230154916";
 
 const day = (d) => new Date(d).toLocaleDateString([], { dateStyle: "medium" });
 export const needsPlan = (job) => !!job.plan_purged_at;                   // nothing to show or draw on
