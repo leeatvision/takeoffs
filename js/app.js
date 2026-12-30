@@ -4,18 +4,19 @@
 // review and edit the marks and save the edited PDF (to the job in Drive, or as a download).
 // The page holds no data and no secret: records and files are in Supabase behind sign-in and row security; the
 // run happens on GitHub Actions, started by the Supabase function `start-run`.
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261227213847";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, COMPANY_SHORT, SCHEMA, BUCKET, PART_LIMIT_BYTES } from "./config.js?v=20261230154916";
 import * as pdfjs from "../vendor/pdf-6.5.438.min.mjs";
-import { icon } from "./icons.js?v=20261227213847";
-import { showReview } from "./review.js?v=20261227213847";
-import { showLibrary } from "./library.js?v=20261227213847";
-import { estimateRun } from "./estimate.js?v=20261227213847";
-import { showLearning } from "./learning.js?v=20261227213847";
-import { showCosts } from "./costs.js?v=20261227213847";
-import { loadTakeoffs, takeoffList } from "./takeofflist.js?v=20261227213847";
-import { jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261227213847";
-import { pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261227213847";
-import { askSave, driveSaves, saveToDrive } from "./save.js?v=20261227213847";
+import { icon } from "./icons.js?v=20261230154916";
+import { showReview } from "./review.js?v=20261230154916";
+import { showLibrary } from "./library.js?v=20261230154916";
+import { estimateRun } from "./estimate.js?v=20261230154916";
+import { showLearning } from "./learning.js?v=20261230154916";
+import { showCosts } from "./costs.js?v=20261230154916";
+import { loadTakeoffs, takeoffList } from "./takeofflist.js?v=20261230154916";
+import { jobPicker, jobsFromDrive } from "./drivejobs.js?v=20261230154916";
+import { planBackCard, clearsOn, missesPages, needsPlan } from "./planback.js?v=20261230154916";
+import { attachedData, pageList, pickPages, CHOICE_WORD } from "./download.js?v=20261230154916";
+import { askSave, driveSaves, saveToDrive } from "./save.js?v=20261230154916";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href;
 
@@ -75,7 +76,7 @@ async function invoke(name, body) {
 }
 
 function reviewContext() {
-  return { sb, h, toast, fail, main, planDoc, joinPdfs, fetchParts, localDate, invoke, BUCKET, savePdf,
+  return { sb, h, toast, fail, main, planDoc, joinPdfs, fetchParts, localDate, invoke, BUCKET, savePdf, planBack,
     onLeave: (f) => leaving.push(f), reload: () => route(),
     poll: (f) => { clearInterval(pollTimer); pollTimer = setInterval(() => f().catch(console.warn), 5000); } };
 }
@@ -102,6 +103,21 @@ async function jobOfMarkedPdf(file) {
   const data = JSON.parse(new TextDecoder().decode(entry.content));
   if (!/^[0-9a-f-]{36}$/.test(data.job_id || "")) throw new Error("This marked PDF doesn't say which job it belongs to.");
   return { jobId: data.job_id, bytes };
+}
+
+// The card for a takeoff whose stored PDF was cleared, or null when the plan is here.
+function planBack(job) {
+  if (!needsPlan(job) && !missesPages(job)) return null;
+  return planBackCard({ sb, h, toast, invoke, looksLikePdf, splitForUpload, onStarted: () => route(),
+    pageCount: async (bytes) => (await pdfjs.getDocument({ data: bytes.slice() }).promise).numPages }, job);
+}
+
+// A plan set that already carries a takeoff's marks would be counted and drawn twice, so it never starts a new one.
+async function refuseMarked(bytes) {
+  let data = null;
+  try { data = attachedData(await window.PDFLib.PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true })); }
+  catch (e) { console.warn("attachment", e); }
+  if (data) throw new Error("This PDF already has a takeoff's marks on it. To keep working on it, use \"Keep editing a marked PDF\" below. For a new takeoff, upload the architect's original.");
 }
 
 async function uploadMarked(jobId, bytes) {
@@ -305,6 +321,7 @@ async function uploadPlanSet(file, builder, driveJob, say) {
     if (e?.name === "PasswordException") throw new Error("The PDF is password-protected. Upload an unlocked copy.");
     throw new Error("The PDF couldn't be opened; it may be damaged.");
   }
+  await refuseMarked(bytes);
   const pages = doc.numPages;
   say(`Reading sheet numbers from ${pages} pages…`);
   const guesses = await guessSheets(doc, say);
@@ -470,7 +487,7 @@ async function showJob(id) {
       h("div", { class: "small muted" }, est > okAt
         ? `The high end is over ${money(okAt)}: you'll be asked to OK it before the run starts.`
         : `Under ${money(okAt)}: it runs straight away. Hard cap ${money(rules.hard_cap_dollars ?? 30)}, 2 hours at most.`));
-    runBtn.disabled = active || n === 0;
+    runBtn.disabled = active || n === 0 || missesPages(job);
   };
 
   const setChosen = async (pages, value) => {
@@ -520,6 +537,15 @@ async function showJob(id) {
   });
   const confirmAgain = { shown: false };
 
+  // The stored PDF was cleared: the sheets can't be shown or run until a copy is uploaded.
+  if (needsPlan(job)) {
+    main.classList.remove("wide");
+    main.replaceChildren(head, planBack(job));
+    forgetPlan(id);
+    if (job.marks_status === "loading") pollLoading(id);
+    return;
+  }
+
   const picker = h("div", { class: "card" },
     h("div", { class: "row", style: "justify-content:space-between" },
       h("h2", { style: "margin:0" }, "Sheets"),
@@ -535,14 +561,10 @@ async function showJob(id) {
     h("div", { class: "card" }, preview));
   paintTable(); paintEstimate();
   main.classList.remove("wide");
-  main.replaceChildren(head, h("div", { class: "split" }, picker, side));
+  if (missesPages(job)) forgetPlan(id);
+  main.replaceChildren(...[head, planBack(job), h("div", { class: "split" }, picker, side)].filter(Boolean));
 
-  if (!active && job.marks_status === "loading") {
-    pollTimer = setInterval(async () => {
-      const p = await sb.from("jobs").select("marks_status").eq("id", id).maybeSingle();
-      if (p.data && p.data.marks_status !== "loading") route();
-    }, 5000);
-  }
+  if (!active && job.marks_status === "loading") pollLoading(id);
   if (active) {
     pollTimer = setInterval(async () => {
       try {
@@ -554,6 +576,20 @@ async function showJob(id) {
       } catch (e) { console.warn(e); }
     }, 5000);
   }
+}
+
+// The copy uploaded next may have pages this one didn't.
+function forgetPlan(id) {
+  if (openPdf.jobId === id) openPdf = { jobId: null, doc: null };
+  planLoading = null;
+  for (const key of [...thumbCache.keys()]) if (key.startsWith(`${id}:`)) thumbCache.delete(key);
+}
+
+function pollLoading(id) {
+  pollTimer = setInterval(async () => {
+    const p = await sb.from("jobs").select("marks_status").eq("id", id).maybeSingle();
+    if (p.data && p.data.marks_status !== "loading") route();
+  }, 5000);
 }
 
 // The run saves how far it is (percent) and what it is doing (step). A run started before it did (Dec 22, 2026) saves
@@ -616,17 +652,22 @@ function resultBlock(job, run) {
     parts.push(h("p", { class: "job-note" }, h("span", {}, job.message)));
   }
   const panels = h("div", { class: "job-panels" });
-  if (job.outputs && job.outputs.length) {
+  const hasRunPdf = !!job.outputs?.length;
+  if (hasRunPdf || (job.marks_status === "ready" && !needsPlan(job))) {
     const review = h("a", { class: "button primary", href: `#/job/${job.id}/review` }, icon("pencil", 17), "Review and edit marks");
     const btn = h("button", {}, icon("download", 17), "Save the run's marked PDF");
     btn.addEventListener("click", () => saveMarked(job, btn));
-    const actions = h("div", { class: "job-actions" }, review, btn);
+    const actions = h("div", { class: "job-actions" }, review, hasRunPdf ? btn : null);
     if (job.edited_outputs?.length) {
       const ed = h("button", {}, icon("download", 17), "Save the last edited PDF");
       ed.addEventListener("click", () => saveMarked({ ...job, outputs: job.edited_outputs }, ed, "edited"));
       actions.append(ed);
     }
     parts.push(actions);
+    if (!hasRunPdf) parts.push(h("p", { class: "small muted" }, "The run's own PDF was cleared to save space. To get a marked PDF, open the review and save it there; it's drawn again in about a minute."));
+    const goes = h("div");
+    settings().then((s) => clearsOn({ sb, h }, job, s.file_purge)).then((el) => el && goes.replaceChildren(el)).catch((e) => console.warn("clear-out date", e));
+    parts.push(goes);
     if (job.marks_status === "loading") parts.push(h("div", { class: "notice" }, "Reading marks back for editing on GitHub (about a minute)…"));
     const left = h("div", { class: "job-panel" });
     if (job.edit_message && job.marks_status !== "loading") left.append(editPanel(job.edit_message));

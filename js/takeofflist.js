@@ -1,6 +1,6 @@
 // The Takeoffs list on the home page: search, filters and sorting (Lee, 2026-12-22). Every takeoff's record is
 // loaded once behind sign-in and narrowed here, so typing answers at once. Nothing is kept in this repo.
-import { icon } from "./icons.js?v=20261227213847";
+import { icon } from "./icons.js?v=20261230154916";
 
 const PAGE = 50;            // rows shown before "Show more"
 const LIMIT = 1000;         // the database's own limit for one request
@@ -31,7 +31,7 @@ const plain = (s) => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/
 /** One record per takeoff, newest first, with its last run's cost and whether that run was reviewed. */
 export async function loadTakeoffs(sb) {
   const [jobs, driveJobs, runs, reviews] = await Promise.all([
-    sb.from("jobs").select("id,created_at,created_by,builder,plan_name,pages,status,drive_job_id").order("created_at", { ascending: false }).limit(LIMIT),
+    sb.from("jobs").select("*").order("created_at", { ascending: false }).limit(LIMIT),
     sb.from("drive_jobs").select("id,name").limit(LIMIT),
     sb.from("runs").select("job_id,started_at,status,dollars").order("started_at", { ascending: false }).limit(LIMIT),
     sb.from("reviews").select("job_id,done_at").order("done_at", { ascending: false }).limit(LIMIT),
@@ -45,7 +45,7 @@ export async function loadTakeoffs(sb) {
   return jobs.data.map((j) => {
     const run = lastRun.get(j.id), review = lastReview.get(j.id);
     const t = {
-      id: j.id, at: new Date(j.created_at), by: j.created_by || "", builder: j.builder || "", pages: j.pages, status: j.status,
+      id: j.id, cleared: !!j.plan_purged_at, at: new Date(j.created_at), by: j.created_by || "", builder: j.builder || "", pages: j.pages, status: j.status,
       name: (j.plan_name || "Plan set").replace(/\.pdf$/i, ""), jobId: j.drive_job_id || "", job: names.get(j.drive_job_id) || "",
       ranAt: run ? new Date(run.started_at) : null, dollars: run && run.status !== "running" ? Number(run.dollars || 0) : null,
       reviewed: !!review && (!run || new Date(review.done_at) >= new Date(run.started_at)),
@@ -146,7 +146,7 @@ export function takeoffList({ h, statusPill, money }, all) {
   const foot = h("div", { class: "tl-foot" });
 
   function row(t) {
-    const facts = [t.builder || "No builder", t.job, day(t.at), `${t.pages || "?"} sheets`,
+    const facts = [t.builder || "No builder", t.job, day(t.at), `${t.pages || "?"} sheets`, t.cleared && "PDF cleared",
       t.dollars != null && money(t.dollars), t.reviewed && "reviewed"].filter(Boolean);
     return h("li", {}, h("a", { href: `#/job/${t.id}` },
       h("span", { class: "job-icon" }, icon("file", 20)),

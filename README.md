@@ -12,6 +12,7 @@ in a private repo. Never put a plan set, a builder's document or a key in this r
 - `js/costs.js`: the Costs page: Claude's cost by date, by task (a run split into its steps), by builder, and by
   date and task; a CSV download. It reads the run records and learning calls in Supabase; nothing is kept here.
 - `js/save.js`: saving a marked or edited PDF: which pages, then to the job's Drive folder or as a download.
+- `js/planback.js`: the upload that brings a takeoff's plan back after its stored PDFs were cleared (30 days, engine ADR 0061).
 - `js/drivejobs.js`: the Job picker: pick, add or rename one of the builder's job folders on Drive.
 - `js/config.js`: the Supabase address and its publishable key (public by design).
 - `vendor/`: copies of supabase-js 2.120.1 (MIT), pdf.js 6.5.438 (Apache 2.0) and pdf-lib 1.17.1 (MIT), so the
